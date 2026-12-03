@@ -1,0 +1,29 @@
+--- a/nikal.c
++++ b/nikal.c
+@@ -4944,7 +4944,7 @@
+ }
+ 
+ 
+-#ifdef CONFIG_ACPI
++#if defined(CONFIG_ACPI) && LINUX_VERSION_CODE < KERNEL_VERSION(7,3,0)
+ #ifdef nNIKAL1_acpiOpRemoveReturnInt
+ static int nNIKAL1500_acpiRemove(nLinux_acpiDevice *dev)
+ #else
+@@ -4970,7 +4970,7 @@
+ 
+ void *nNIKAL1500_registerACPIDriver(void* inAcpiDriver, void *acpiProbe)
+ {
+-#ifdef CONFIG_ACPI
++#if defined(CONFIG_ACPI) && LINUX_VERSION_CODE < KERNEL_VERSION(7,3,0)
+    int ret;
+    nLinux_acpiDriver *acpiDriver = (nLinux_acpiDriver*)inAcpiDriver;
+ 
+@@ -4989,7 +4989,7 @@
+ 
+ void nNIKAL1500_unregisterACPIDriver(void *acpiDriverData)
+ {
+-#ifdef CONFIG_ACPI
++#if defined(CONFIG_ACPI) && LINUX_VERSION_CODE < KERNEL_VERSION(7,3,0)
+    nLinux_acpiDriver *acpiDriver = (nLinux_acpiDriver*)acpiDriverData;
+    acpi_bus_unregister_driver(acpiDriver);
+ #endif 
