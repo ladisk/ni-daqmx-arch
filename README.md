@@ -45,9 +45,12 @@ Python `nidaqmx` package, both finite and continuous at 25.6 kHz.
 Almost all of NI's kernel code is closed: each module is a precompiled object
 plus a little glue. Those objects never call the kernel directly. They go
 through `nikal`, NI's kernel abstraction layer, which NI ships as plain C
-source. So when a new kernel changes something, only `nikal.c` can break, and
-the fix is a small patch to one open file. Kernel 7.x needed exactly one: it no
-longer exports `strncpy`.
+source. So when a new kernel changes something, most breakage lands in
+`nikal.c`. The rest lands in the small open glue files that sit next to a
+module's object, such as `nicntdrk-interface.c`. The fix is a small patch to
+the open file. Kernel 7.x has needed two. One: it no longer exports `strncpy`.
+Two: kernel 7.3 removed `struct acpi_driver` and `acpi_bus_register_driver()`,
+which broke both `nikal.c` and `nicntdrk-interface.c`.
 
 ## Install
 
@@ -105,8 +108,9 @@ the versions, DKMS state, failed build logs, service status and NI-related
 kernel messages, which is everything needed to diagnose a problem. Attach it
 to an issue.
 
-A build failure after a kernel update almost always means `nikal.c` needs a
-patch for a changed kernel interface. Patches live in `ni-daqmx/`. DKMS builds
+A build failure after a kernel update almost always means `nikal.c`, or a
+small open glue file such as `nicntdrk-interface.c`, needs a patch for a
+changed kernel interface. Patches live in `ni-daqmx/`. DKMS builds
 them for every installed kernel, so a patch must not break older kernels: guard
 interface changes with `#if LINUX_VERSION_CODE >= KERNEL_VERSION(...)`, as
 `nikal.c` itself does.
@@ -138,7 +142,7 @@ switches to `mode vm` first.
 | Path | What it is |
 |---|---|
 | `install.sh` | The one-line installer. |
-| `ni-daqmx/` | The driver package: PKGBUILD, the `nikal` patch, and the steps NI's Debian install scripts perform, redone for pacman (`ni-daqmx.install`, sysusers, tmpfiles). |
+| `ni-daqmx/` | The driver package: PKGBUILD, the `nikal` and `nicntdrk` patches, and the steps NI's Debian install scripts perform, redone for pacman (`ni-daqmx.install`, sysusers, tmpfiles). |
 | `ni-daqmx-arch/` | The `ni-daq` helper command and the pacman hook. A separate package, so changing it never rebuilds the kernel modules. |
 | `tools/update-sources` | Pins an NI release into `ni-daqmx/PKGBUILD`. |
 | `keys/` | NI's public package-signing key. |
@@ -159,7 +163,7 @@ list and checksums in `ni-daqmx/PKGBUILD`. Bump `pkgrel`, commit, and run
 
 - **Same files.** The packages are NI's, unpacked unchanged, except for these
   differences:
-- **`nikal` is patched** so it builds on current kernels.
+- **`nikal` and `nicntdrk` are patched** so they build on current kernels.
 - **Module build order is fixed.** Arch's DKMS hook checks only the first
   entry of a module's `BUILD_DEPENDS` list, so NI's modules would be built
   before their dependencies. The PKGBUILD reorders those lists into a single

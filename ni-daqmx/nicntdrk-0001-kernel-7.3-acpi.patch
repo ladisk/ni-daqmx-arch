@@ -1,0 +1,24 @@
+--- a/nicntdrk-interface.c
++++ b/nicntdrk-interface.c
+@@ -69,6 +69,7 @@
+ };
+ MODULE_DEVICE_TABLE(acpi, niacpiidtable);
+ 
++#if LINUX_VERSION_CODE < KERNEL_VERSION(7,3,0)
+ static struct acpi_driver niAcpiDriver = {
+    .name = "nicntdrk",
+    .class= "National Instruments",
+@@ -84,6 +85,13 @@
+ {
+    return nNIKAL1500_registerACPIDriver(&niAcpiDriver, &acpiProbe);
+ }
++#else
++void *registerNativeDriver(nNIKAL100_tDriver* ignore)
++{
++   /* kernel 7.3 removed struct acpi_driver */
++   return NULL;
++}
++#endif
+ 
+ void unregisterNativeDriver(void* data)
+ {
