@@ -157,9 +157,12 @@ cmd_on() {
 # The loaded NI kernel modules stop a laptop from reaching low-power sleep (S0ix).
 # The user-space services run fine without the driver, so they are started again.
 cmd_off() {
-  local modules=(nimru2k nipxirmk nimxdfk nidimk nimdbgk niorbk nipalk nikal) m left=()
+  local modules=(nimru2k nipxirmk nimxdfk nidimk nimdbgk niorbk nipalk nikal) m left=() loaded=()
   sudo systemctl stop "${UNITS[@]}"
-  sudo modprobe -r "${modules[@]}"
+  for m in "${modules[@]}"; do
+    lsmod | awk -v m="$m" '$1==m{f=1} END{exit !f}' && loaded+=("$m")
+  done
+  ((${#loaded[@]})) && sudo modprobe -r "${loaded[@]}"
   # Without the mask, nidevldu, nidrum, niroco and ni-pxipf-nipxirm-bind pull nipal in at boot.
   sudo systemctl mask nipal.service
   sudo systemctl start nipxicmsd nisds nimxssvr nisvcloc

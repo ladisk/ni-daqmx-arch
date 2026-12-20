@@ -1,0 +1,10 @@
+[Unit]
+Description=Switch NI-DAQmx off before sleep
+Before=sleep.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/ni-daq off
+
+[Install]
+WantedBy=sleep.target

@@ -13,13 +13,14 @@ url="https://github.com/ladisk/ni-daqmx-arch"
 license=(MIT)
 depends=(bash dkms usbutils)
 optdepends=('uv: ni-daq test' 'libvirt: switching hardware to the ni-daq VM')
-source=(ni-daq ni-daqmx.hook)
-sha256sums=(SKIP SKIP)
+source=(ni-daq ni-daqmx.hook ni-daq-sleep.service)
+sha256sums=(SKIP SKIP SKIP)
 
 package() {
   install -Dm755 ni-daq "$pkgdir/usr/bin/ni-daq"
   # The command's old name, kept so existing installs can run their next update.
   ln -s ni-daq "$pkgdir/usr/bin/ni-daqmx-arch"
   install -Dm644 ni-daqmx.hook "$pkgdir/usr/share/libalpm/hooks/95-ni-daqmx.hook"
+  install -Dm644 ni-daq-sleep.service "$pkgdir/usr/lib/systemd/system/ni-daq-sleep.service"
   install -Dm644 "$startdir/../LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }
