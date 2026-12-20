@@ -23,7 +23,10 @@ Usage: ni-daq <command>
   doctor        Check every layer (kernel modules, services, devices) and write
                 a full report to $REPORT
   test          List NI devices through the Python nidaqmx API
-  start         Load the kernel modules and start NI's services now
+  start         Start NI's services now
+  on            Switch NI-DAQmx fully on: unmask nipal and start NI's services
+  off           Switch NI-DAQmx fully off: stop services, unload modules, mask nipal
+                (lets laptops reach low-power sleep)
   rebuild       Force-rebuild the NI kernel modules for the running kernel
   build-modules Build any NI kernel modules still missing, for every kernel
   update        Pull the latest installer, rebuild/reinstall, restart services, run doctor
@@ -142,7 +145,33 @@ EOF
 }
 
 cmd_start() {
+  sudo systemctl unmask nipal.service
   sudo systemctl start "${UNITS[@]}" && echo "NI services started."
+}
+
+cmd_on() {
+  sudo systemctl unmask nipal.service
+  sudo systemctl start "${UNITS[@]}" && echo "NI-DAQmx is on."
+}
+
+# The loaded NI kernel modules stop a laptop from reaching low-power sleep (S0ix).
+# The user-space services run fine without the driver, so they are started again.
+cmd_off() {
+  local modules=(nimru2k nipxirmk nimxdfk nidimk nimdbgk niorbk nipalk nikal) m left=()
+  sudo systemctl stop "${UNITS[@]}"
+  sudo modprobe -r "${modules[@]}"
+  # Without the mask, nidevldu, nidrum, niroco and ni-pxipf-nipxirm-bind pull nipal in at boot.
+  sudo systemctl mask nipal.service
+  sudo systemctl start nipxicmsd nisds nimxssvr nisvcloc
+  for m in "${modules[@]}"; do
+    lsmod | awk -v m="$m" '$1==m{f=1} END{exit !f}' && left+=("$m")
+  done
+  if ((${#left[@]})); then
+    echo "NI-DAQmx is mostly off, but these modules are still loaded: ${left[*]}"
+    echo "Close any NI software and run: ni-daq off   (or reboot)"
+    return 1
+  fi
+  echo "NI-DAQmx is off. Turn it on again with: ni-daq on"
 }
 
 cmd_rebuild() {
@@ -312,6 +341,8 @@ case ${1:-doctor} in
   doctor) cmd_doctor ;;
   test) cmd_test ;;
   start) cmd_start ;;
+  on) cmd_on ;;
+  off) cmd_off ;;
   rebuild) cmd_rebuild ;;
   update) cmd_update ;;
   mode) shift; cmd_mode "$@" ;;
