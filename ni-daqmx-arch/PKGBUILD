@@ -12,6 +12,7 @@ options=(!debug)
 url="https://github.com/ladisk/ni-daqmx-arch"
 license=(MIT)
 depends=(bash dkms usbutils)
+install=ni-daqmx-arch.install
 optdepends=('uv: ni-daq test' 'libvirt: switching hardware to the ni-daq VM')
 source=(ni-daq ni-daqmx.hook ni-daq-sleep.service)
 sha256sums=(SKIP SKIP SKIP)
