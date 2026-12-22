@@ -160,21 +160,36 @@ cmd_start() {
   sudo systemctl start "${UNITS[@]}" && echo "NI-DAQmx is on."
 }
 
+# Loaded modules that depend on nikal, transitively, plus nikal itself, as "name use-count".
+# With a device plugged in, its driver modules (nicsrk, nistc3rk, ...) hold the core ones.
+ni_loaded_modules() {
+  lsmod | awk 'NR>1{users[$1]=$4; count[$1]=$3} END{
+    if (!("nikal" in count)) exit
+    n=1; name[1]="nikal"; seen["nikal"]=1
+    for (i=1; i<=n; i++) {
+      print name[i], count[name[i]]
+      k=split(users[name[i]], u, ",")
+      for (j=1; j<=k; j++) if (u[j]!="" && !(u[j] in seen)) { seen[u[j]]=1; name[++n]=u[j] }
+    }}'
+}
+
 # The loaded NI kernel modules stop a laptop from reaching low-power sleep (S0ix).
 # The user-space services run fine without the driver, so they are started again.
 cmd_off() {
-  local modules=(nimru2k nipxirmk nimxdfk nidimk nimdbgk niorbk nipalk nikal) m left=() loaded=()
+  local left=() free=() before after
   sudo systemctl stop "${UNITS[@]}"
-  for m in "${modules[@]}"; do
-    lsmod | awk -v m="$m" '$1==m{f=1} END{exit !f}' && loaded+=("$m")
+  while :; do
+    mapfile -t free < <(ni_loaded_modules | awk '$2==0{print $1}')
+    ((${#free[@]})) || break
+    before=$(ni_loaded_modules | wc -l)
+    sudo modprobe -r "${free[@]}"
+    after=$(ni_loaded_modules | wc -l)
+    ((after < before)) || break
   done
-  ((${#loaded[@]})) && sudo modprobe -r "${loaded[@]}"
   # Without the mask, nidevldu, nidrum, niroco and ni-pxipf-nipxirm-bind pull nipal in at boot.
   sudo systemctl mask nipal.service
   sudo systemctl start nipxicmsd nisds nimxssvr nisvcloc
-  for m in "${modules[@]}"; do
-    lsmod | awk -v m="$m" '$1==m{f=1} END{exit !f}' && left+=("$m")
-  done
+  mapfile -t left < <(ni_loaded_modules | awk '{print $1}')
   if ((${#left[@]})); then
     echo "NI-DAQmx is mostly off, but these modules are still loaded: ${left[*]}"
     echo "Close any NI software and run: ni-daq off   (or reboot)"
