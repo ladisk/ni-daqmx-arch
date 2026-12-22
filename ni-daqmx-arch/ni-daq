@@ -23,7 +23,9 @@ Usage: ni-daq <command>
   doctor        Check every layer (kernel modules, services, devices) and write
                 a full report to $REPORT
   test          List NI devices through the Python nidaqmx API
-  start         Load the kernel modules and start NI's services now
+  start, on     Load the kernel modules and start NI's services now (undoes off)
+  off           Switch NI-DAQmx fully off: stop services, unload modules, mask nipal
+                (lets laptops reach low-power sleep)
   rebuild       Force-rebuild the NI kernel modules for the running kernel
   build-modules Build any NI kernel modules still missing, for every kernel
   update        Pull the latest installer, rebuild/reinstall, restart services, run doctor
@@ -54,6 +56,9 @@ kernel_has_modules() {
   done
 }
 
+# True after `ni-daq off`, which masks nipal so that nothing can load the driver.
+switched_off() { [[ $(systemctl is-enabled nipal.service 2>/dev/null) == masked ]]; }
+
 cmd_doctor() {
   FAILED=0
   local k=$(uname -r)
@@ -68,14 +73,21 @@ cmd_doctor() {
   local failed_builds=$(dkms status -k "$k" 2>/dev/null | grep -E '^ni' | grep -vc installed)
   [[ $failed_builds == 0 ]] && ok "all $(dkms status -k "$k" | grep -c '^ni') NI DKMS modules installed" \
     || bad "$failed_builds NI DKMS modules not installed"
-  if [[ $(cat /sys/module/nipalk/initstate 2>/dev/null) == live ]]; then ok "nipalk loaded"
-  else bad "nipalk not loaded"; hint "ni-daq start, then check: journalctl -b -u nipal"; fi
-  [[ -c /dev/nipalk ]] && ok "/dev/nipalk present" || bad "/dev/nipalk missing"
+  if switched_off; then
+    if [[ -d /sys/module/nipalk ]]; then warn "nipalk still loaded after ni-daq off"; hint "close any NI software, then: ni-daq off"
+    else ok "not loaded on purpose: NI-DAQmx is switched off"; fi
+  else
+    if [[ $(cat /sys/module/nipalk/initstate 2>/dev/null) == live ]]; then ok "nipalk loaded"
+    else bad "nipalk not loaded"; hint "ni-daq start, then check: journalctl -b -u nipal"; fi
+    [[ -c /dev/nipalk ]] && ok "/dev/nipalk present" || bad "/dev/nipalk missing"
+  fi
 
   echo "Services"
   local u
   if [[ -f $VM_RULE ]]; then
     ok "stopped on purpose: the ni-daq VM has the hardware"
+  elif switched_off; then
+    ok "driver services stopped on purpose: NI-DAQmx is switched off"
   else
     for u in "${UNITS[@]}"; do
       systemctl is-active -q $u && ok "$u running" || { bad "$u not running"; hint "journalctl -b -u $u"; }
@@ -97,6 +109,8 @@ cmd_doctor() {
     echo "Hand that file to Claude (or open an issue) to get it fixed."
   elif [[ -f $VM_RULE ]]; then
     echo "All checks passed. To use the hardware here: ni-daq mode native"
+  elif switched_off; then
+    echo "NI-DAQmx is switched off. Turn it on with: ni-daq on"
   else
     echo "All checks passed. Next: ni-daq test"
   fi
@@ -142,12 +156,52 @@ EOF
 }
 
 cmd_start() {
-  sudo systemctl start "${UNITS[@]}" && echo "NI services started."
+  sudo systemctl unmask nipal.service
+  sudo systemctl start "${UNITS[@]}" && echo "NI-DAQmx is on."
+}
+
+# Loaded modules that depend on nikal, transitively, plus nikal itself, as "name use-count".
+# With a device plugged in, its driver modules (nicsrk, nistc3rk, ...) hold the core ones.
+ni_loaded_modules() {
+  lsmod | awk 'NR>1{users[$1]=$4; count[$1]=$3} END{
+    if (!("nikal" in count)) exit
+    n=1; name[1]="nikal"; seen["nikal"]=1
+    for (i=1; i<=n; i++) {
+      print name[i], count[name[i]]
+      k=split(users[name[i]], u, ",")
+      for (j=1; j<=k; j++) if (u[j]!="" && !(u[j] in seen)) { seen[u[j]]=1; name[++n]=u[j] }
+    }}'
+}
+
+# The loaded NI kernel modules stop a laptop from reaching low-power sleep (S0ix).
+# The user-space services run fine without the driver, so they are started again.
+cmd_off() {
+  local left=() free=() before after
+  sudo systemctl stop "${UNITS[@]}"
+  while :; do
+    mapfile -t free < <(ni_loaded_modules | awk '$2==0{print $1}')
+    ((${#free[@]})) || break
+    before=$(ni_loaded_modules | wc -l)
+    sudo modprobe -r "${free[@]}"
+    after=$(ni_loaded_modules | wc -l)
+    ((after < before)) || break
+  done
+  # Without the mask, nidevldu, nidrum, niroco and ni-pxipf-nipxirm-bind pull nipal in at boot.
+  sudo systemctl mask nipal.service
+  sudo systemctl start nipxicmsd nisds nimxssvr nisvcloc
+  mapfile -t left < <(ni_loaded_modules | awk '{print $1}')
+  if ((${#left[@]})); then
+    echo "NI-DAQmx is mostly off, but these modules are still loaded: ${left[*]}"
+    echo "Close any NI software and run: ni-daq off   (or reboot)"
+    return 1
+  fi
+  echo "NI-DAQmx is off. Turn it on again with: ni-daq on"
 }
 
 cmd_rebuild() {
   [[ $EUID -eq 0 ]] || exec sudo "$0" rebuild "$@"
   build_modules "$(uname -r)" force
+  switched_off && { echo "NI-DAQmx is switched off. Turn it on with: ni-daq on"; return 0; }
   systemctl restart "${UNITS[@]}"
 }
 
@@ -234,6 +288,8 @@ cmd_mode() {
         fi
         sleep 3  # let the chassis re-enumerate on the host
       fi
+      # After `ni-daq off` nipal is masked, and enable then refuses the whole list.
+      sudo systemctl unmask nipal.service >/dev/null 2>&1
       sudo systemctl enable --now "${UNITS[@]}" >/dev/null 2>&1
       echo "NI hardware now stays on this machine. Re-plug it, then: ni-daq doctor" ;;
     vm)
@@ -311,7 +367,8 @@ cmd_hook_check() {
 case ${1:-doctor} in
   doctor) cmd_doctor ;;
   test) cmd_test ;;
-  start) cmd_start ;;
+  start|on) cmd_start ;;
+  off) cmd_off ;;
   rebuild) cmd_rebuild ;;
   update) cmd_update ;;
   mode) shift; cmd_mode "$@" ;;

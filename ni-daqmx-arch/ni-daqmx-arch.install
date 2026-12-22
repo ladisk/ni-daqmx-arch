@@ -1,0 +1,6 @@
+# Undo what `ni-daq off` and enabling ni-daq-sleep.service leave in /etc. A leftover
+# mask on nipal would stop a later reinstall from enabling any of NI's services.
+pre_remove() {
+  systemctl disable ni-daq-sleep.service >/dev/null 2>&1 || true
+  systemctl unmask nipal.service >/dev/null 2>&1 || true
+}

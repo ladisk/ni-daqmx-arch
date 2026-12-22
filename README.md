@@ -84,7 +84,9 @@ ni-daq test       # list NI devices through Python's nidaqmx
 | `doctor` | Checks each layer: kernel headers, module builds, loaded modules, `/dev/nipalk`, NI services, USB devices. Writes a full report to `~/ni-daqmx-report.txt`. |
 | `test` | Lists the driver version and every NI device with its channels, using `nidaqmx` through `uv`. |
 | `update` | Pulls this repository, rebuilds only the packages whose version changed, installs them in one transaction, restarts NI's services and runs `doctor`. Asks for sudo once. |
-| `start` | Loads the kernel modules and starts NI's services without a reboot. |
+| `start` | Loads the kernel modules and starts NI's services without a reboot. Same as `on`. |
+| `on` / `off` | Switches NI-DAQmx fully on or off without a reboot. `off` stops NI's services, unloads the kernel modules and masks `nipal`, so it stays off after a reboot; `on` undoes that. Useful on laptops: with the modules loaded, sleep can't reach low-power S0ix and drains the battery. Needs a terminal, for sudo. |
+| `ni-daq-sleep.service` | Optional. Enable it with `sudo systemctl enable ni-daq-sleep.service` to run `ni-daq off` before every sleep. NI stays off after waking; run `ni-daq on` to use it again. |
 | `build-modules` | Builds any NI modules still missing, for every installed kernel. |
 | `rebuild` | Force-rebuilds all NI modules for the running kernel. |
 | `mode native` / `mode vm` | Switches NI USB hardware between this machine and the [ni-daq VM](#alternative-ni-daqmx-in-a-vm), if you also use that. Needs a terminal, for sudo. |
